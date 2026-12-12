@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Учет продаж и склад — Retail API</title>
+  <style>
+    :root { font-family: system-ui, -apple-system, sans-serif; background: #f5f7fb; color: #1f2937; }
+    body { margin: 0; padding: 20px; max-width: 1150px; margin-inline: auto; }
+    header { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 12px; margin-bottom: 14px; }
+    h1 { font-size: 20px; margin: 0; align-self: center; }
+    .card { background: #fff; border-radius: 10px; padding: 16px; margin-bottom: 16px; box-shadow: 0 1px 4px rgba(0,0,0,.07); }
+    .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+    .tab-btn { padding: 8px 14px; border: 1px solid #d1d5db; background: #fff; color: #1f2937; border-radius: 8px; cursor: pointer; font-weight: 500; }
+    .tab-btn.active { background: #2563eb; color: #fff; border-color: #2563eb; }
+    .panel { display: none; }
+    .panel.active { display: block; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 10px; }
+    .field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #4b5563; font-weight: 500; }
+    input, select { padding: 8px 10px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px; background: #fff; color: #1f2937; }
+    button { padding: 8px 12px; border-radius: 6px; font-size: 14px; background: #2563eb; color: #fff; border: none; cursor: pointer; }
+    button.secondary { background: #4b5563; color: #fff; }
+    button.small { padding: 4px 8px; font-size: 12px; }
+    button:hover { opacity: .92; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 14px; }
+    th, td { border-bottom: 1px solid #e5e7eb; padding: 8px; text-align: left; }
+    th { background: #f9fafb; }
+    .badge { padding: 2px 8px; border-radius: 12px; font-size: 12px; background: #e5e7eb; color: #1f2937; }
+    .badge.low { background: #fee2e2; color: #991b1b; }
+    #sseLog { max-height: 180px; overflow-y: auto; background: #111827; color: #e5e7eb; padding: 10px; border-radius: 8px; font-family: monospace; font-size: 13px; }
+    .status { font-size: 13px; color: #059669; font-weight: 500; }
+    .error { font-size: 13px; color: #dc2626; font-weight: 500; }
+    #toastBox { display: none; padding: 10px 14px; border-radius: 8px; margin-bottom: 14px; font-size: 14px; background: #fef3c7; color: #92400e; border: 1px solid #f59e0b; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Учет продаж и склад розничного магазина</h1>
+    <div class="row" style="margin:0">
+      <span id="authState" class="badge" style="align-self:center">Не авторизован</span>
+      <label class="field">Логин
+        <input id="loginUser" value="admin" style="width:100px" />
+      </label>
+      <label class="field">Пароль
+        <input id="loginPass" type="password" value="admin" style="width:100px" />
+      </label>
+      <button onclick="login()">Войти</button>
+      <button class="secondary" onclick="logout()">Выйти</button>
+      <a href="/swagger-ui/index.html" target="_blank" style="font-size:13px;align-self:center">Swagger UI</a>
+    </div>
+  </header>
+
+  <div id="toastBox"></div>
+
+  <div class="tabs">
+    <button class="tab-btn active" onclick="showTab('products', this)">Товары</button>
+    <button class="tab-btn" onclick="showTab('refs', this)">Справочники</button>
+    <button class="tab-btn" onclick="showTab('sales', this)">Продажи</button>
+    <button class="tab-btn" onclick="showTab('analytics', this)">Аналитика и Отчеты</button>
+  </div>
+
+  <!-- ТОВАРЫ -->
+  <div id="products" class="panel active">
+    <div class="card">
+      <h3>Добавить товар</h3>
+      <div class="row">
+        <label class="field">Название товара
+          <input id="pTitle" />
+        </label>
+        <label class="field">ID категории
+          <input id="pCatId" type="number" style="width:100px" />
+        </label>
+        <label class="field">ID поставщика
+          <input id="pSupId" type="number" style="width:110px" />
+        </label>
+        <label class="field">Цена (от 1)
+          <input id="pPrice" type="number" style="width:100px" />
+        </label>
+        <label class="field">Остаток на складе
+          <input id="pStock" type="number" style="width:110px" />
+        </label>
+        <button onclick="createProduct()">Добавить</button>
+        <span id="prodMsg" class="status"></span>
+      </div>
+      <div class="row">
+        <label class="field">Импорт прайс-листа (.csv)
+          <input id="csvFile" type="file" accept=".csv" />
+        </label>
+        <button class="secondary" onclick="importCsv()">Импорт CSV</button>
+        <span id="csvResult" class="status"></span>
+      </div>
+    </div>
+    <div class="card">
+      <div class="row">
+        <h3 style="margin:0;align-self:center">Каталог товаров</h3>
+        <label style="align-self:center"><input type="checkbox" id="filterLowStock" onchange="loadProducts()" /> Только заканчивающиеся (&le;5)</label>
+        <button onclick="loadProducts()">Обновить список</button>
+        <span id="prodListMsg" class="error"></span>
+      </div>
+      <table>
+        <thead><tr><th>ID</th><th>Название</th><th>Категория</th><th>Поставщик</th><th>Цена</th><th>Остаток</th><th>Пополнить</th><th>Фото</th></tr></thead>
+        <tbody id="productsBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- СПРАВОЧНИКИ -->
+  <div id="refs" class="panel">
+    <div class="card">
+      <div class="row" style="justify-content:space-between;align-items:center">
+        <h3 style="margin:0">Категории</h3>
+        <button class="secondary" onclick="loadRefs()">Обновить все справочники</button>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <label class="field">Название категории
+          <input id="catName" />
+        </label>
+        <button onclick="createCat()">Добавить</button>
+      </div>
+      <table>
+        <thead><tr><th>ID</th><th>Название</th></tr></thead>
+        <tbody id="catBody"></tbody>
+      </table>
+    </div>
+    <div class="card">
+      <h3>Поставщики</h3>
+      <div class="row">
+        <label class="field">Название поставщика
+          <input id="supName" />
+        </label>
+        <label class="field">Контакты
+          <input id="supContact" />
+        </label>
+        <button onclick="createSup()">Добавить</button>
+      </div>
+      <table>
+        <thead><tr><th>ID</th><th>Название</th><th>Контакты</th></tr></thead>
+        <tbody id="supBody"></tbody>
+      </table>
+    </div>
+    <div class="card">
+      <h3>Магазины</h3>
+      <div class="row">
+        <label class="field">Адрес магазина
+          <input id="storeAddr" />
+        </label>
+        <button onclick="createStore()">Добавить</button>
+      </div>
+      <table>
+        <thead><tr><th>ID</th><th>Адрес</th></tr></thead>
+        <tbody id="storeBody"></tbody>
+      </table>
+    </div>
+    <div class="card">
+      <h3>Кассиры и пользователи (ID для оформления продажи)</h3>
+      <table>
+        <thead><tr><th>ID</th><th>Логин</th><th>Роли</th></tr></thead>
+        <tbody id="userBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ПРОДАЖИ -->
+  <div id="sales" class="panel">
+    <div class="card">
+      <h3>Оформить продажу</h3>
+      <div class="row">
+        <label class="field">ID магазина
+          <input id="sStoreId" type="number" value="1" style="width:100px" />
+        </label>
+        <label class="field">ID кассира
+          <input id="sCashierId" type="number" value="1" style="width:100px" />
+        </label>
+        <label class="field">ID товара
+          <input id="sProductId" type="number" style="width:100px" />
+        </label>
+        <label class="field">Количество (шт.)
+          <input id="sQty" type="number" value="1" style="width:100px" />
+        </label>
+        <button onclick="createSale()">Продать</button>
+        <span id="saleMsg" class="status"></span>
+      </div>
+    </div>
+    <div class="card">
+      <div class="row">
+        <h3 style="margin:0;align-self:center">История продаж</h3>
+        <button onclick="loadSales()">Обновить список</button>
+        <span id="saleListMsg" class="error"></span>
+      </div>
+      <table>
+        <thead><tr><th>ID</th><th>Магазин</th><th>Кассир</th><th>Дата</th><th>Сумма</th></tr></thead>
+        <tbody id="salesBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- АНАЛИТИКА И ОТЧЕТЫ -->
+  <div id="analytics" class="panel">
+    <div class="card">
+      <div class="row">
+        <button onclick="loadAbc()">ABC-анализ</button>
+        <button onclick="loadTop()">Топ-10 за месяц</button>
+        <button class="secondary" onclick="window.open('/api/reports/revenue/export?format=xlsx')">Скачать Excel-отчет (.xlsx)</button>
+      </div>
+      <div class="row">
+        <label class="field">ID товара для прогноза
+          <input id="fProdId" type="number" style="width:140px" />
+        </label>
+        <label class="field">За сколько дней считать (N)
+          <input id="fDays" type="number" value="30" style="width:150px" />
+        </label>
+        <button onclick="loadForecast()">Прогноз остатка</button>
+      </div>
+      <pre id="analyticsOut" style="background:#f9fafb;padding:10px;border-radius:8px;overflow:auto"></pre>
+    </div>
+    <div class="card">
+      <div class="row"><h3 style="margin:0;align-self:center">SSE-уведомления</h3><button onclick="connectSse()">Подключиться</button></div>
+      <div id="sseLog"></div>
+    </div>
+  </div>
+
+<script>
+  const api = (url, opts = {}) => fetch(url, { credentials: 'include', ...opts });
+
+  function showToast(text) {
+    toastBox.style.display = 'block';
+    toastBox.textContent = text;
+  }
+
+  function showTab(id, btn) {
+    document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.getElementById(id).classList.add('active');
+    btn.classList.add('active');
+    if (id === 'products') loadProducts();
+    if (id === 'refs') loadRefs();
+    if (id === 'sales') loadSales();
+  }
+
+  async function checkSession() {
+    const res = await api('/api/auth/info');
+    if (res.ok) {
+      const info = await res.json();
+      authState.textContent = `Вошли: ${info.username} (${info.role.join(', ')})`;
+      loadProducts();
+      loadRefs();
+      loadSales();
+      connectSse();
+    }
+  }
+
+  async function login() {
+    const res = await api('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: loginUser.value, password: loginPass.value })
+    });
+    if (res.ok) {
+      const data = await res.json();
+      authState.textContent = `Вошли (${data.roles})`;
+      loadProducts();
+      loadRefs();
+      loadSales();
+      connectSse();
+    } else {
+      authState.textContent = 'Ошибка входа';
+    }
+  }
+
+  async function logout() {
+    await api('/api/auth/logout', { method: 'POST' });
+    authState.textContent = 'Вышли';
+    if (es) es.close();
+  }
+
+  async function loadProducts() {
+    prodListMsg.textContent = '';
+    const low = filterLowStock.checked ? '&lowStock=true' : '';
+    const res = await api('/api/products?size=50' + low);
+    if (!res.ok) {
+      prodListMsg.textContent = res.status === 401
+        ? 'Сначала нажмите "Войти"'
+        : `Ошибка загрузки каталога (${res.status})`;
+      return;
+    }
+    const data = await res.json();
+    const list = Array.isArray(data) ? data : (data.content || []);
+    if (list.length === 0) {
+      productsBody.innerHTML = '<tr><td colspan="8">Товаров пока нет</td></tr>';
+      return;
+    }
+    productsBody.innerHTML = list.map(p => `
+      <tr>
+        <td>${p.id}</td>
+        <td>${p.title}</td>
+        <td>${p.categoryName}</td>
+        <td>${p.supplierName}</td>
+        <td>${p.price}</td>
+        <td><span class="badge ${p.stockQuantity <= 5 ? 'low' : ''}">${p.stockQuantity}</span></td>
+        <td><button class="small secondary" onclick="restockProduct(${p.id}, '${p.title.replace(/'/g, "\\'")}', ${p.price}, ${p.stockQuantity})">+10 шт.</button></td>
+        <td><input type="file" onchange="uploadPhoto(${p.id}, this.files[0])" /></td>
+      </tr>`).join('');
+  }
+
+  async function restockProduct(id, title, price, currentStock) {
+    const res = await api(`/api/products?id=${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title, categoryId: 1, supplierId: 1, price, stockQuantity: currentStock + 10 })
+    });
+    if (res.ok) {
+      loadProducts();
+    } else {
+      alert('Не удалось обновить остаток');
+    }
+  }
+
+  async function createProduct() {
+    prodMsg.className = 'status';
+    prodMsg.textContent = '';
+    const res = await api('/api/products', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: pTitle.value,
+        categoryId: pCatId.value ? +pCatId.value : null,
+        supplierId: pSupId.value ? +pSupId.value : null,
+        price: +pPrice.value,
+        stockQuantity: +pStock.value
+      })
+    });
+    if (res.ok) {
+      const created = await res.json();
+      prodMsg.textContent = `Товар "${created.title}" (ID: ${created.id}) добавлен!`;
+      loadProducts();
+    } else {
+      const err = await res.json().catch(() => ({ message: 'Ошибка ' + res.status }));
+      prodMsg.className = 'error';
+      prodMsg.textContent = err.message || ('Ошибка ' + res.status);
+    }
+  }
+
+  async function uploadPhoto(id, file) {
+    if (!file) return;
+    const fd = new FormData();
+    fd.append('file', file);
+    const res = await api(`/api/products/${id}/photo`, { method: 'POST', body: fd });
+    alert(res.ok ? 'Фото загружено: ' + await res.text() : 'Ошибка загрузки');
+  }
+
+  async function importCsv() {
+    if (!csvFile.files[0]) return;
+    const fd = new FormData();
+    fd.append('file', csvFile.files[0]);
+    const res = await api('/api/products/import', { method: 'POST', body: fd });
+    const data = await res.json();
+    csvResult.textContent = `Всего: ${data.totalRows}, импорт: ${data.imported}, ошибок: ${data.failed}`;
+    loadProducts();
+  }
+
+  async function loadRefs() {
+    const [c, s, st, u] = await Promise.all([
+      api('/api/categories'),
+      api('/api/suppliers'),
+      api('/api/stores'),
+      api('/api/users')
+    ]);
+    if (c.ok) {
+      const cats = await c.json();
+      catBody.innerHTML = cats.map(x => `<tr><td>${x.id}</td><td>${x.name}</td></tr>`).join('');
+    }
+    if (s.ok) {
+      const sups = await s.json();
+      supBody.innerHTML = sups.map(x => `<tr><td>${x.id}</td><td>${x.name}</td><td>${x.contactInfo || ''}</td></tr>`).join('');
+    }
+    if (st.ok) {
+      const stores = await st.json();
+      storeBody.innerHTML = stores.map(x => `<tr><td>${x.id}</td><td>${x.address}</td></tr>`).join('');
+    }
+    if (u.ok) {
+      const users = await u.json();
+      userBody.innerHTML = users.map(x => `<tr><td>${x.id}</td><td>${x.username}</td><td>${(x.role || []).join(', ')}</td></tr>`).join('');
+    }
+  }
+
+  async function createCat() {
+    await api('/api/categories', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: catName.value }) });
+    catName.value = '';
+    loadRefs();
+  }
+  async function createSup() {
+    await api('/api/suppliers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: supName.value, contactInfo: supContact.value }) });
+    supName.value = ''; supContact.value = '';
+    loadRefs();
+  }
+  async function createStore() {
+    await api('/api/stores', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ address: storeAddr.value }) });
+    storeAddr.value = '';
+    loadRefs();
+  }
+
+  async function createSale() {
+    saleMsg.className = 'status';
+    saleMsg.textContent = '';
+    const res = await api('/api/sales', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ storeId: +sStoreId.value, cashierId: +sCashierId.value, items: [{ productId: +sProductId.value, quantity: +sQty.value }] })
+    });
+    if (res.ok) {
+      const sale = await res.json();
+      saleMsg.textContent = `Продажа #${sale.id} оформлена на сумму ${sale.total}!`;
+      loadSales();
+      loadProducts();
+    } else {
+      const err = await res.json().catch(() => ({ message: 'Ошибка продажи' }));
+      saleMsg.className = 'error';
+      saleMsg.textContent = err.message || 'Ошибка продажи';
+    }
+  }
+
+  async function loadSales() {
+    saleListMsg.textContent = '';
+    const res = await api('/api/sales?size=20');
+    if (!res.ok) {
+      saleListMsg.textContent = res.status === 401
+        ? 'Сначала нажмите "Войти"'
+        : `Ошибка загрузки продаж (${res.status})`;
+      return;
+    }
+    const data = await res.json();
+    const list = Array.isArray(data) ? data : (data.content || []);
+    if (list.length === 0) {
+      salesBody.innerHTML = '<tr><td colspan="5">Продаж пока нет</td></tr>';
+      return;
+    }
+    salesBody.innerHTML = list.map(s => `
+      <tr><td>${s.id}</td><td>${s.storeAddress}</td><td>${s.cashierName}</td><td>${s.soldAt}</td><td>${s.total}</td></tr>`).join('');
+  }
+
+  async function loadAbc() {
+    const res = await api('/api/analytics/abc');
+    analyticsOut.textContent = JSON.stringify(await res.json(), null, 2);
+  }
+  async function loadTop() {
+    const res = await api('/api/analytics/top-products?period=month');
+    analyticsOut.textContent = JSON.stringify(await res.json(), null, 2);
+  }
+  async function loadForecast() {
+    const res = await api(`/api/analytics/forecast?productId=${fProdId.value}&days=${fDays.value}`);
+    analyticsOut.textContent = JSON.stringify(await res.json(), null, 2);
+  }
+
+  let es;
+  function connectSse() {
+    if (es) es.close();
+    es = new EventSource('/api/reports/stream', { withCredentials: true });
+    es.addEventListener('report-ready', e => {
+      sseLog.innerHTML += `<div>[report-ready] ${e.data}</div>`;
+      showToast('Сформирован отчет после продажи: ' + e.data);
+    });
+    es.addEventListener('low-stock', e => {
+      const info = JSON.parse(e.data);
+      sseLog.innerHTML += `<div style="color:#fca5a5">[low-stock] ${e.data}</div>`;
+      showToast(`Внимание! Заканчивается товар "${info.productTitle}" (осталось ${info.remainingStock} шт.)`);
+    });
+    sseLog.innerHTML += `<div>Подключено к /api/reports/stream...</div>`;
+  }
+
+  checkSession();
+</script>
+</body>
+</html>
